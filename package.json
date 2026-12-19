@@ -1,0 +1,20 @@
+{
+  "name": "rogue-foreman",
+  "version": "0.1.0",
+  "description": "Rogue Foreman: call a phone number, talk through your jobsite day, and a structured daily report lands in your project management system.",
+  "type": "module",
+  "license": "MIT",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.40.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,4 @@
+[
+  { "id": "cnc", "name": "CNC", "pin": "1111" },
+  { "id": "maple-street", "name": "Maple Street", "pin": "2222" }
+]
