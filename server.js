@@ -10,13 +10,29 @@ import { listReports } from './store.js';
 const app = express();
 app.use(express.urlencoded({ extended: false }));
 
-const managed = Boolean(process.env.ESTIMATOR_PRO_WEBHOOK_URL || process.env.ROGUE_FOREMAN_CONFIG_TOKEN);
-const estimatorUrl = process.env.ESTIMATOR_PRO_WEBHOOK_URL;
-const configToken = process.env.ROGUE_FOREMAN_CONFIG_TOKEN;
-const twilioToken = process.env.TWILIO_AUTH_TOKEN;
-const publicHost = process.env.PUBLIC_HOST || 'localhost:8080';
-if (managed && (!estimatorUrl || !configToken || !twilioToken || new URL(estimatorUrl).protocol !== 'https:' || !process.env.PUBLIC_HOST)) {
-  throw Error('Managed calls require the HTTPS Estimator Pro endpoint, config token, Twilio auth token, and public host.');
+const managedSettings = Object.fromEntries(
+  ['ESTIMATOR_PRO_WEBHOOK_URL', 'ROGUE_FOREMAN_CONFIG_TOKEN', 'TWILIO_AUTH_TOKEN', 'PUBLIC_HOST']
+    .map(name => [name, process.env[name]?.trim() || '']),
+);
+const {
+  ESTIMATOR_PRO_WEBHOOK_URL: estimatorUrl,
+  ROGUE_FOREMAN_CONFIG_TOKEN: configToken,
+  TWILIO_AUTH_TOKEN: twilioToken,
+  PUBLIC_HOST: configuredHost,
+} = managedSettings;
+const managed = Boolean(estimatorUrl || configToken);
+const publicHost = configuredHost || 'localhost:8080';
+if (managed) {
+  const problems = Object.entries(managedSettings)
+    .filter(([, value]) => !value)
+    .map(([name]) => name + ' is missing or empty');
+  if (estimatorUrl && URL.parse(estimatorUrl)?.protocol !== 'https:') {
+    problems.push('ESTIMATOR_PRO_WEBHOOK_URL must be a valid https:// URL');
+  }
+  if (configuredHost && !/^[a-z0-9.-]+$/i.test(configuredHost)) {
+    problems.push('PUBLIC_HOST must be a hostname without https://, a port, or a path');
+  }
+  if (problems.length) throw Error('Managed call configuration: ' + problems.join('; '));
 }
 const projects = managed ? [] : loadProjects();
 const pendingCalls = new Map();
