@@ -8,9 +8,9 @@ const GREETING = 'Rogue Foreman. Which project is this report for?';
 export const WELCOME_GREETING = GREETING;
 
 export class CallSession {
-  constructor({ send, callSid, from, to, projects }) {
+  constructor({ send, callSid, from, to, projects, delivery }) {
     this.send = send; // (obj) => void, writes a ConversationRelay message
-    this.ctx = { callSid, from, to, projects };
+    this.ctx = { callSid, from, to, projects, delivery };
     this.system = buildSystemPrompt({
       projects,
       dateText: new Intl.DateTimeFormat('en-US', {

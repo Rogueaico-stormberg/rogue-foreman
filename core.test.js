@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { resolveProject } from '../src/projects.js';
-import { deliverReport, sign } from '../src/delivery.js';
+import { resolveProject } from './projects.js';
+import { deliverReport, sign } from './delivery.js';
 
 const projects = [
   { id: 'cnc', name: 'CNC', pin: '1111' },

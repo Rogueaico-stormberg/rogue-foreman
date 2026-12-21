@@ -76,3 +76,7 @@ This is a hackathon build. Before production: validate Twilio's `X-Twilio-Signat
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Managed company phone lines
+
+Run the shared server as one instance so the HTTPS voice request and its single-use ConversationRelay ticket reach the same process. Set `PUBLIC_HOST`, `ANTHROPIC_API_KEY`, the Twilio account's `TWILIO_AUTH_TOKEN`, `ESTIMATOR_PRO_WEBHOOK_URL` (the voice-daily-report Edge Function), and `ROGUE_FOREMAN_CONFIG_TOKEN` (the same private token configured in Supabase). Use `https://<PUBLIC_HOST>/voice` as the platform voice callback. Company projects and signing credentials are fetched for the dialed number. Managed reports are delivered directly to Estimator Pro, and the standalone report read route is disabled in managed mode.

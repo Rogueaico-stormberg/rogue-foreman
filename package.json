@@ -4,11 +4,11 @@
   "description": "Rogue Foreman: call a phone number, talk through your jobsite day, and a structured daily report lands in your project management system.",
   "type": "module",
   "license": "MIT",
-  "main": "src/server.js",
+  "main": "server.js",
   "scripts": {
-    "start": "node src/server.js",
-    "dev": "node --watch src/server.js",
-    "test": "node --test test/*.test.js"
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test core.test.js"
   },
   "engines": { "node": ">=20" },
   "dependencies": {

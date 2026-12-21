@@ -64,6 +64,6 @@ export async function runTool(name, input, ctx) {
     ...fields,
   };
 
-  const result = await deliverReport(report);
-  return JSON.stringify({ ok: true, report_id: report.report_id, ...result });
+  const result = await deliverReport(report, ctx.delivery);
+  return JSON.stringify({ ok: ctx.delivery ? result.delivered : true, report_id: report.report_id, ...result });
 }
