@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { TOOLS, runTool } from './tools.js';
 import { buildSystemPrompt } from './prompt.js';
+import { resolveProject } from './projects.js';
 
 const client = new Anthropic();
 const MODEL = process.env.CLAUDE_MODEL || 'claude-sonnet-5-5';
@@ -23,6 +24,7 @@ export class CallSession {
       { role: 'user', content: '(caller connected)' },
       { role: 'assistant', content: GREETING },
     ];
+    this.intakeStep = 'project';
     this.abort = null;
   }
 
@@ -30,9 +32,35 @@ export class CallSession {
     this.abort?.abort();
   }
 
+  advanceIntake(text) {
+    switch (this.intakeStep) {
+      case 'project': {
+        const project = resolveProject(this.ctx.projects, text);
+        if (!project) return 'I couldn’t match that project. What is the project name?';
+        this.intakeStep = 'name';
+        return `I found ${project.name}. What’s your name? You can say skip.`;
+      }
+      case 'name':
+        this.intakeStep = 'role';
+        return 'What’s your job title or role on this project? You can say skip.';
+      case 'role':
+        this.intakeStep = null;
+        return 'How many people were on site today?';
+      default:
+        return null;
+    }
+  }
+
   async handlePrompt(text) {
+    if (!text?.trim()) return;
     this.interrupt();
     this.messages.push({ role: 'user', content: text });
+    const question = this.advanceIntake(text);
+    if (question) {
+      this.messages.push({ role: 'assistant', content: question });
+      this.send({ type: 'text', token: question, last: true });
+      return;
+    }
     const controller = new AbortController();
     this.abort = controller;
     try {
