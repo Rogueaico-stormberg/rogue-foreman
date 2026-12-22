@@ -9,7 +9,7 @@ const GREETING = 'Rogue Foreman. Are you submitting a new daily report or updati
 export const WELCOME_GREETING = GREETING;
 
 export class CallSession {
-  constructor({ send, callSid, from, to, projects, delivery }) {
+  constructor({ send, callSid, from, to, projects, delivery, caller }) {
     this.send = send; // (obj) => void, writes a ConversationRelay message
     this.ctx = { callSid, from, to, projects, delivery };
     this.system = buildSystemPrompt({
@@ -26,6 +26,7 @@ export class CallSession {
     ];
     this.intakeStep = 'intent';
     this.callerIdentity = {};
+    this.rememberedCaller = caller;
     this.abort = null;
   }
 
@@ -48,9 +49,22 @@ export class CallSession {
         const project = resolveProject(this.ctx.projects, text);
         if (!project) return 'I couldn’t match that project. What is the project name?';
         this.ctx.projectId = project.id;
+        if (this.rememberedCaller?.name && this.rememberedCaller?.title) {
+          this.intakeStep = 'confirm_identity';
+          return `I found ${project.name}. Is this ${this.rememberedCaller.name}, ${this.rememberedCaller.title}?`;
+        }
         this.intakeStep = 'name';
         return `I found ${project.name}. What’s your name?`;
       }
+      case 'confirm_identity':
+        if (/^(?:yes|yeah|yep|correct|that(?:'s| is) (?:me|right))(?:[,.! ]|$)/i.test(text.trim())) {
+          this.callerIdentity.submitted_by = this.rememberedCaller.name.slice(0, 160);
+          this.callerIdentity.submitted_by_title = this.rememberedCaller.title.slice(0, 160);
+          this.intakeStep = null;
+          return this.updating ? null : 'How many people were on site today?';
+        }
+        this.intakeStep = 'name';
+        return 'What name should I put on this report?';
       case 'name':
         if (/^(?:skip|pass|no|no thanks|i(?:'d| would) rather not)[.!]?$/i.test(text.trim())) {
           return 'A name is required so the project team can follow up. What’s your name?';
