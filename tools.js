@@ -104,7 +104,7 @@ export const UPDATE_TOOLS = [
 
 async function sendUpdateRequest(ctx, event, data, editId) {
   if (ctx.delivery?.storeLocally !== false) return { error: 'Phone updates are unavailable on this line.' };
-  const body = JSON.stringify({ event, data: { ...data, called_number: ctx.to, project_id: ctx.projectId } });
+  const body = JSON.stringify({ event, data: { ...data, called_number: ctx.to, caller_number: ctx.from, project_id: ctx.projectId } });
   const timestamp = String(Math.floor(Date.now() / 1000));
   try {
     const res = await fetch(ctx.delivery.url, {
