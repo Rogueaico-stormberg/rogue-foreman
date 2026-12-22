@@ -46,16 +46,18 @@ function verifiedTwilioCall(req) {
     && timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
 }
 
-async function companyCall(to) {
+async function companyCall(to, from) {
   const response = await fetch(estimatorUrl, {
     method: 'PATCH', redirect: 'error', signal: AbortSignal.timeout(5000),
     headers: {'Content-Type':'application/json','X-Rogue-Foreman-Config-Token':configToken},
-    body: JSON.stringify({action:'agent-config',called_number:to}),
+    body: JSON.stringify({action:'agent-config-with-caller',called_number:to,caller_number:from}),
   });
+  if (response.status === 403) return null;
   if (!response.ok) throw Error('Company voice line is unavailable.');
   const data = await response.json();
   if (typeof data.secret !== 'string' || !Array.isArray(data.projects) || !data.projects.length) throw Error('No reportable projects.');
   return {
+    caller: data.caller,
     projects: data.projects.map(project => ({id:project.id,name:project.spoken_name || project.project_name})),
     delivery: {url:estimatorUrl,secret:data.secret,storeLocally:false},
   };
@@ -72,7 +74,8 @@ app.post('/voice', async (req, res) => {
     if (!verifiedTwilioCall(req)) return res.sendStatus(403);
     if (!/^\+1\d{10}$/.test(req.body.To || '') || !req.body.CallSid) return res.sendStatus(400);
     try {
-      const settings = await companyCall(req.body.To);
+      const settings = await companyCall(req.body.To, req.body.From);
+      if (!settings) return res.type('text/xml').send('<Response><Say>This number is not registered for this workspace. Call from your registered number or contact your project office.</Say><Hangup/></Response>');
       const ticket = randomBytes(32).toString('hex');
       pendingCalls.set(ticket,{...settings,to:req.body.To,from:req.body.From,callSid:req.body.CallSid});
       setTimeout(()=>pendingCalls.delete(ticket),30000).unref();
