@@ -11,7 +11,8 @@ export const TOOLS = [
       type: 'object',
       properties: {
         project: { type: 'string', description: 'Project name or PIN exactly as the caller gave it.' },
-        submitted_by: { type: 'string', description: "Caller's name, if given." },
+        submitted_by: { type: 'string', maxLength: 160, description: 'Caller name confirmed in the readback. Omit if declined.' },
+        submitted_by_title: { type: 'string', maxLength: 160, description: 'Jobsite role or title confirmed in the readback. Omit if declined.' },
         crew_count: { type: 'integer', description: 'Number of workers on site today.' },
         trades_on_site: { type: 'array', items: { type: 'string' } },
         weather: { type: 'string' },
