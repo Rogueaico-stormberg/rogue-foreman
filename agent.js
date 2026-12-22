@@ -25,6 +25,7 @@ export class CallSession {
       { role: 'assistant', content: GREETING },
     ];
     this.intakeStep = 'project';
+    this.callerIdentity = {};
     this.abort = null;
   }
 
@@ -38,12 +39,20 @@ export class CallSession {
         const project = resolveProject(this.ctx.projects, text);
         if (!project) return 'I couldn’t match that project. What is the project name?';
         this.intakeStep = 'name';
-        return `I found ${project.name}. What’s your name? You can say skip.`;
+        return `I found ${project.name}. What’s your name?`;
       }
       case 'name':
+        if (/^(?:skip|pass|no|no thanks|i(?:'d| would) rather not)[.!]?$/i.test(text.trim())) {
+          return 'A name is required so the project team can follow up. What’s your name?';
+        }
+        this.callerIdentity.submitted_by = text.trim().slice(0, 160);
         this.intakeStep = 'role';
-        return 'What’s your job title or role on this project? You can say skip.';
+        return 'What’s your job title or role on this project?';
       case 'role':
+        if (/^(?:skip|pass|no|no thanks|i(?:'d| would) rather not)[.!]?$/i.test(text.trim())) {
+          return 'The report needs your role on the project. What’s your job title or role?';
+        }
+        this.callerIdentity.submitted_by_title = text.trim().slice(0, 160);
         this.intakeStep = null;
         return 'How many people were on site today?';
       default:
@@ -106,7 +115,12 @@ export class CallSession {
 
       const results = [];
       for (const block of message.content.filter((b) => b.type === 'tool_use')) {
-        const content = await runTool(block.name, block.input, this.ctx);
+        const input = block.name === 'submit_daily_report' ? {
+          ...block.input,
+          submitted_by: block.input.submitted_by?.trim() || this.callerIdentity.submitted_by,
+          submitted_by_title: block.input.submitted_by_title?.trim() || this.callerIdentity.submitted_by_title,
+        } : block.input;
+        const content = await runTool(block.name, input, this.ctx);
         results.push({ type: 'tool_result', tool_use_id: block.id, content });
       }
       this.messages.push({ role: 'user', content: results });
