@@ -6,6 +6,8 @@ import { WebSocketServer } from 'ws';
 import { CallSession, WELCOME_GREETING } from './agent.js';
 import { loadProjects } from './projects.js';
 import { listReports } from './store.js';
+import { openReportOutbox } from './outbox.js';
+import { sendReportWebhook } from './delivery.js';
 
 const app = express();
 app.use(express.urlencoded({ extended: false }));
@@ -36,6 +38,16 @@ if (managed) {
 }
 const projects = managed ? [] : loadProjects();
 const pendingCalls = new Map();
+const diskRequired = managed && (process.env.RENDER === 'true' || publicHost.endsWith('.onrender.com'));
+let outbox;
+if (diskRequired) {
+  try {
+    outbox = openReportOutbox('/var/data');
+    console.log('Persistent phone report outbox ready at /var/data');
+  } catch (error) {
+    console.error('Persistent phone report outbox unavailable:', error.code || error.message);
+  }
+}
 
 function verifiedTwilioCall(req) {
   const signature = req.get('X-Twilio-Signature');
@@ -59,12 +71,22 @@ async function companyCall(to, from) {
   return {
     caller: data.caller,
     projects: data.projects.map(project => ({id:project.id,name:project.spoken_name || project.project_name})),
-    delivery: {url:estimatorUrl,secret:data.secret,storeLocally:false},
+    delivery: {url:estimatorUrl,secret:data.secret,storeLocally:false,outbox},
   };
 }
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-app.get('/health', (_req, res) => res.json({ ok: true }));
+app.get('/health', (_req, res) => res.json({ ok: true, reportOutboxReady: Boolean(outbox) }));
+
+if (outbox) {
+  const retry = () => outbox.retryPending(async report => {
+    const settings = await companyCall(report.called_number, report.caller_number);
+    if (!settings?.projects.some(project => project.id === report.project_id)) return { delivered: false };
+    return sendReportWebhook(report, { ...settings.delivery, attempts: 1 }, { saved: true });
+  }).catch(error => console.error('Phone report outbox scan failed:', error.code || error.message));
+  setInterval(retry, 30_000).unref();
+  void retry();
+}
 
 // Twilio hits this when someone calls your number. It hands the call to ConversationRelay,
 // which does speech-to-text and text-to-speech and streams text to /relay.
@@ -73,6 +95,8 @@ app.post('/voice', async (req, res) => {
   if (managed) {
     if (!verifiedTwilioCall(req)) return res.sendStatus(403);
     if (!/^\+1\d{10}$/.test(req.body.To || '') || !req.body.CallSid) return res.sendStatus(400);
+    if (diskRequired && !outbox)
+      return res.type('text/xml').send('<Response><Say>Report storage is temporarily unavailable. Please call again later.</Say><Hangup/></Response>');
     try {
       const settings = await companyCall(req.body.To, req.body.From);
       if (!settings) return res.type('text/xml').send('<Response><Say>This number is not registered for this workspace. Call from your registered number or contact your project office.</Say><Hangup/></Response>');

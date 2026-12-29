@@ -5,12 +5,28 @@ export function sign(body, secret, timestamp) {
   return 'sha256=' + crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
 }
 
-// Always stores the report locally, then pushes it to the customer's webhook (if configured).
-// Retries with backoff so a brief outage in the receiving app doesn't lose the report.
-export async function deliverReport(report, { url = process.env.WEBHOOK_URL, secret = process.env.WEBHOOK_SECRET, attempts = 3, storeLocally = true } = {}) {
+export async function deliverReport(report, options = {}) {
+  const { storeLocally = true, outbox } = options;
+  if (outbox) {
+    try {
+      outbox.retain(report);
+    } catch (error) {
+      console.error('Could not write report to the persistent outbox:', error.code || 'storage unavailable');
+      return { saved: false, delivered: false, reason: 'persistent report storage is unavailable' };
+    }
+    return outbox.deliver(report.report_id, original =>
+      sendReportWebhook(original, options, { saved: true }));
+  }
   if (storeLocally) saveReport(report);
-  if (!url) return { saved: storeLocally, delivered: false, reason: 'no webhook configured' };
+  return sendReportWebhook(report, options, { saved: storeLocally });
+}
 
+export async function sendReportWebhook(
+  report,
+  { url = process.env.WEBHOOK_URL, secret = process.env.WEBHOOK_SECRET, attempts = 3 } = {},
+  { saved = false } = {},
+) {
+  if (!url) return { saved, delivered: false, reason: 'no webhook configured' };
   const body = JSON.stringify({ event: 'daily_report.created', data: report });
   for (let i = 1; i <= attempts; i++) {
     try {
@@ -34,5 +50,5 @@ export async function deliverReport(report, { url = process.env.WEBHOOK_URL, sec
     }
     if (i < attempts) await new Promise((r) => setTimeout(r, 500 * 2 ** i));
   }
-  return { saved: true, delivered: false, reason: 'webhook failed after retries' };
+  return { saved, delivered: false, reason: 'webhook failed after retries' };
 }
