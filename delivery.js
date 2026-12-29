@@ -43,7 +43,13 @@ export async function sendReportWebhook(
         },
         body,
       });
-      if (res.ok) return { saved: true, delivered: true };
+      if (res.ok) {
+        const receipt = await res.json().catch(() => null);
+        const taskResult = Number.isInteger(receipt?.task_updates_applied) && Number.isInteger(receipt?.task_updates_skipped)
+          ? { task_updates_applied: receipt.task_updates_applied, task_updates_skipped: receipt.task_updates_skipped }
+          : {};
+        return { saved: true, delivered: true, ...taskResult };
+      }
       console.error(`webhook attempt ${i} failed: HTTP ${res.status}`);
     } catch (err) {
       console.error(`webhook attempt ${i} error:`, err.message);

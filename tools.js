@@ -18,6 +18,12 @@ export const TOOLS = [
         weather: { type: 'string' },
         hours_lost_weather: { type: 'number' },
         work_completed: { type: 'array', items: { type: 'string' }, description: 'One short item per piece of work.' },
+        work_in_progress: { type: 'array', items: { type: 'string' }, description: 'Confirmed work started but not finished.' },
+        task_updates: { type: 'array', maxItems: 12, items: {
+          type: 'object', additionalProperties: false,
+          properties: { task_id: { type: 'string' }, status: { enum: ['completed', 'in_progress', 'blocked'] } },
+          required: ['task_id', 'status'],
+        }, description: 'Only assigned task changes the caller confirmed during readback.' },
         delays_or_issues: { type: 'array', items: { type: 'string' } },
         materials_needed: {
           type: 'array',
@@ -51,7 +57,18 @@ export async function runTool(name, input, ctx) {
     });
   }
 
-  const { project: _spoken, ...fields } = input;
+  const { project: _spoken, task_updates: proposed = [], ...fields } = input;
+  const assigned = (ctx.callerTasks || []).filter(task => task.project_id === project.id).slice(0, 12);
+  const used = new Set();
+  const task_updates = [];
+  for (const update of proposed) {
+    const task = assigned.find(candidate => candidate.id === update.task_id);
+    if (!task?.updated_at || used.has(task.id) || !['completed','in_progress','blocked'].includes(update.status)) {
+      return JSON.stringify({ error: 'Confirm the requested changes against the assigned task list before submitting.' });
+    }
+    used.add(task.id);
+    task_updates.push({ task_id: task.id, status: update.status, expected_version: task.updated_at });
+  }
   const report = {
     report_id: crypto.randomUUID(),
     call_sid: ctx.callSid,
@@ -63,6 +80,7 @@ export async function runTool(name, input, ctx) {
     caller_number: ctx.from,
     called_number: ctx.to,
     ...fields,
+    task_updates,
   };
 
   const result = await deliverReport(report, ctx.delivery);
