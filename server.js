@@ -58,11 +58,27 @@ function verifiedTwilioCall(req) {
     && timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
 }
 
-async function companyCall(to, from) {
+// Only the configured demo line can use keypad access.
+const demoLine = process.env.ROGUE_FOREMAN_JUDGES_LINE?.trim();
+const pendingPinCalls = new Map();
+
+function requestDemoPin(req, res) {
+  if (pendingPinCalls.size >= 100) return res.sendStatus(503);
+  const {CallSid, To, From} = req.body;
+  if (!pendingPinCalls.has(CallSid)) {
+    pendingPinCalls.set(CallSid, {to:To, from:From});
+    setTimeout(() => pendingPinCalls.delete(CallSid), 90000).unref();
+  }
+  return res.type('text/xml').send('<Response><Gather input="dtmf" numDigits="8" timeout="10" action="/voice" method="POST"><Say>Enter your eight digit demo access PIN.</Say></Gather><Say>No PIN received. Goodbye.</Say><Hangup/></Response>');
+}
+
+async function companyCall(to, from, pin, callSid) {
   const response = await fetch(estimatorUrl, {
     method: 'PATCH', redirect: 'error', signal: AbortSignal.timeout(5000),
     headers: {'Content-Type':'application/json','X-Rogue-Foreman-Config-Token':configToken},
-    body: JSON.stringify({action:'agent-config-with-caller',called_number:to,caller_number:from}),
+    body: JSON.stringify(pin
+      ? {action:'agent-config-with-demo-pin',called_number:to,caller_number:from,pin,call_sid:callSid}
+      : {action:'agent-config-with-caller',called_number:to,caller_number:from}),
   });
   if (response.status === 403) return null;
   if (!response.ok) throw Error('Company voice line is unavailable.');
@@ -98,7 +114,15 @@ app.post('/voice', async (req, res) => {
     if (diskRequired && !outbox)
       return res.type('text/xml').send('<Response><Say>Report storage is temporarily unavailable. Please call again later.</Say><Hangup/></Response>');
     try {
-      const settings = await companyCall(req.body.To, req.body.From);
+      const {Digits, CallSid, To, From} = req.body;
+      const pending = pendingPinCalls.get(CallSid);
+      if (Digits != null) {
+        pendingPinCalls.delete(CallSid);
+        if (To !== demoLine || !pending || pending.to !== To || pending.from !== From || !/^\d{8}$/.test(Digits))
+          return res.sendStatus(403);
+      }
+      const settings = await companyCall(To, From, Digits, CallSid);
+      if (!settings && Digits == null && To === demoLine) return requestDemoPin(req,res);
       if (!settings) return res.type('text/xml').send('<Response><Say>This number is not registered for this workspace. Call from your registered number or contact your project office.</Say><Hangup/></Response>');
       const ticket = randomBytes(32).toString('hex');
       pendingCalls.set(ticket,{...settings,to:req.body.To,from:req.body.From,callSid:req.body.CallSid});
