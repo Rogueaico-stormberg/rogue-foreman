@@ -101,6 +101,7 @@ async function companyCall(to, from, guest = false) {
   if (typeof data.secret !== 'string' || !Array.isArray(data.projects) || !data.projects.length) throw Error('No reportable projects.');
   return {
     caller: data.caller,
+    dailyLog: data.daily_log || null,
     projects: data.projects.map(project => ({id:project.id,name:project.spoken_name || project.project_name})),
     delivery: {url:estimatorUrl,secret:data.secret,storeLocally:false,outbox},
   };
