@@ -9,9 +9,9 @@ const GREETING = 'Rogue Foreman. Are you submitting a new daily report or updati
 export const WELCOME_GREETING = GREETING;
 
 export class CallSession {
-  constructor({ send, callSid, from, to, projects, delivery, caller }) {
+  constructor({ send, callSid, from, to, projects, delivery, guestProof, caller }) {
     this.send = send; // (obj) => void, writes a ConversationRelay message
-    this.ctx = { callSid, from, to, projects, delivery, callerTasks: Array.isArray(caller?.tasks) ? caller.tasks : [] };
+    this.ctx = { callSid, from, to, projects, delivery, guestProof, callerTasks: Array.isArray(caller?.tasks) ? caller.tasks : [] };
     this.system = buildSystemPrompt({
       projects,
       dateText: new Intl.DateTimeFormat('en-US', {
@@ -40,7 +40,7 @@ export class CallSession {
         const wantsUpdate = /\b(update|updating|edit|editing|existing|old|correct|correction)\b/i.test(text);
         const wantsNew = /\b(new|create|creating|submit|submitting)\b/i.test(text);
         if (!wantsUpdate && !wantsNew) return 'Is this a new report or an update to an existing report?';
-        if (wantsUpdate && this.ctx.delivery?.storeLocally !== false) return 'Updates are unavailable on this line. Would you like to submit a new report?';
+        if (wantsUpdate && (this.ctx.guestProof || this.ctx.delivery?.storeLocally !== false)) return 'Updates are unavailable on this line. Would you like to submit a new report?';
         this.updating = wantsUpdate;
         this.intakeStep = 'project';
         return 'Which project is the report for?';
