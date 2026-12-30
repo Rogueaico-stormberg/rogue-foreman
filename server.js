@@ -49,11 +49,11 @@ if (diskRequired) {
   }
 }
 
-function verifiedTwilioCall(req) {
+function verifiedTwilioCall(req, path = '/voice') {
   const signature = req.get('X-Twilio-Signature');
   if (!signature || Object.values(req.body || {}).some(value => typeof value !== 'string')) return false;
   const params = Object.keys(req.body || {}).sort().map(key => key + req.body[key]).join('');
-  const expected = createHmac('sha1', twilioToken).update('https://'+publicHost+'/voice'+params).digest('base64');
+  const expected = createHmac('sha1', twilioToken).update('https://'+publicHost+path+params).digest('base64');
   return signature.length === expected.length && /^[A-Za-z0-9+/=]+$/.test(signature)
     && timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
 }
@@ -159,6 +159,40 @@ app.post('/voice', async (req, res) => {
     <ConversationRelay url="${esc(relayUrl)}" welcomeGreeting="${esc(WELCOME_GREETING)}" language="en-US" interruptible="true" />
   </Connect>
 </Response>`);
+});
+
+// Twilio's signed MMS callback. Sending photo requests is enabled separately.
+app.post('/messaging', async (req, res) => {
+  if (!managed || !verifiedTwilioCall(req, '/messaging')) return res.sendStatus(403);
+  if (process.env.ROGUE_FOREMAN_PHOTO_MESSAGING !== 'enabled') return res.sendStatus(503);
+  const {To, From, MessageSid, AccountSid, NumMedia} = req.body;
+  const phone = /^\+1\d{10}$/;
+  const sid = /^(SM|MM)[a-f0-9]{32}$/i;
+  if (!phone.test(To) || !phone.test(From) || !sid.test(MessageSid) || !/^AC[a-f0-9]{32}$/i.test(AccountSid)
+    || !/^(10|[0-9])$/.test(NumMedia)) return res.sendStatus(400);
+  const media = [];
+  for (let index = 0; index < Number(NumMedia); index++) {
+    const url = URL.parse(req.body['MediaUrl'+index] || '');
+    const type = req.body['MediaContentType'+index];
+    const path = '/2010-04-01/Accounts/'+AccountSid+'/Messages/'+MessageSid+'/Media/';
+    if (!url || url.origin !== 'https://api.twilio.com' || !url.pathname.startsWith(path)
+      || !/^ME[a-f0-9]{32}$/i.test(url.pathname.slice(path.length))
+      || !['image/jpeg','image/png','image/webp'].includes(type)) continue;
+    media.push({path:url.pathname,type});
+  }
+  if (!media.length) return res.type('text/xml').send('<Response/>');
+  try {
+    const endpoint = new URL('./voice-photo-message',estimatorUrl);
+    const result = await fetch(endpoint, {
+      method:'POST', redirect:'error', signal:AbortSignal.timeout(6000),
+      headers:{'Content-Type':'application/json','X-Rogue-Foreman-Config-Token':configToken},
+      body:JSON.stringify({called_number:To,sender_number:From,message_sid:MessageSid,media}),
+    });
+    if (!result.ok) return res.sendStatus(503);
+    return res.type('text/xml').send('<Response/>');
+  } catch {
+    return res.sendStatus(503);
+  }
 });
 
 // Read API: pull a project's daily reports into any other system.
