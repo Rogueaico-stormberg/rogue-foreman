@@ -78,6 +78,7 @@ export async function runTool(name, input, ctx) {
     report_date: today(process.env.REPORT_TIMEZONE || 'America/Los_Angeles'),
     created_at: new Date().toISOString(),
     caller_number: ctx.from,
+    ...(ctx.guestProof ? {demo_call_proof:ctx.guestProof} : {}),
     called_number: ctx.to,
     ...fields,
     task_updates,
