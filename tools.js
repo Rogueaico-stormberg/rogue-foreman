@@ -35,6 +35,10 @@ export const TOOLS = [
         },
         safety_notes: { type: 'string', description: "Use 'none reported' if the caller had nothing." },
         tomorrow_plan: { type: 'string' },
+        daily_log_answers: { type: 'array', maxItems: 20, items: {
+          type: 'object', additionalProperties: false, required: ['index','answer'],
+          properties: {index:{type:'integer',minimum:0,maximum:19},answer:{type:'string',maxLength:1000}},
+        } },
       },
       required: ['project', 'work_completed'],
     },
@@ -57,7 +61,7 @@ export async function runTool(name, input, ctx) {
     });
   }
 
-  const { project: _spoken, task_updates: proposed = [], ...fields } = input;
+  const { project: _spoken, task_updates: proposed = [], daily_log_answers: suppliedAnswers = [], ...fields } = input;
   const assigned = (ctx.callerTasks || []).filter(task => task.project_id === project.id).slice(0, 12);
   const used = new Set();
   const task_updates = [];
@@ -69,6 +73,14 @@ export async function runTool(name, input, ctx) {
     used.add(task.id);
     task_updates.push({ task_id: task.id, status: update.status, expected_version: task.updated_at });
   }
+  const template = ctx.dailyLog;
+  const answers = {};
+  for (const entry of suppliedAnswers) {
+    if (template?.definition.fields[entry.index]?.source === 'caller' && typeof entry.answer === 'string' && entry.answer.trim())
+      answers[entry.index] = entry.answer.trim().slice(0,1000);
+  }
+  if (template?.definition.fields.some((field,index) => field.source === 'caller' && field.required && !answers[index]))
+    return JSON.stringify({error:'Ask the unanswered required daily log questions and confirm their answers before submitting.'});
   const report = {
     report_id: crypto.randomUUID(),
     call_sid: ctx.callSid,
@@ -81,6 +93,7 @@ export async function runTool(name, input, ctx) {
     ...(ctx.guestProof ? {demo_call_proof:ctx.guestProof} : {}),
     called_number: ctx.to,
     ...fields,
+    ...(template ? {daily_log_template_version_id:template.id,daily_log_answers:answers} : {}),
     task_updates,
   };
 
